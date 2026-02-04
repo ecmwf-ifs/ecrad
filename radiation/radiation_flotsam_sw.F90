@@ -96,8 +96,6 @@ contains
     real(jprb) :: albedo(FLOTSAM_NUM_ALBEDO_COMPONENTS)
 
     ! Weights and optical depths used by the optimal columns scheme
-    !real(jprb) :: weight_sub(config%n_bands_sw,config%n_cloudy_subcolumns_sw)
-    !real(jprb) :: od_cloud_sub(config%n_bands_sw,nlev,config%n_cloudy_subcolumns_sw)
     real(jprb), allocatable :: weight_sub_oc(:,:)
     real(jprb), allocatable :: od_cloud_sub_oc(:,:,:)
 
