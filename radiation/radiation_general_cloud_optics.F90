@@ -377,6 +377,10 @@ contains
     character(len=*),   intent(in) :: file_prefix
     integer,  optional, intent(in) :: iverbose
 
+    ! Start and end characters to extract from type_name, in case it
+    ! is the full path to a file
+    integer :: ichar1, ichar2
+    
     integer :: jtype
 
     real(jphook) :: hook_handle
@@ -386,8 +390,20 @@ contains
     do jtype = 1,config%n_cloud_types
       if (config%do_sw) then
         associate(co_sw => config%cloud_optics_sw(jtype))
+          ichar1 = index(trim(co_sw%type_name),'/',back=.true.)
+          if (ichar1 > 0) then
+            ichar1 = ichar1+1
+          else
+            ichar1 = 1
+          end if
+          ichar2 = index(trim(co_sw%type_name),'.nc',back=.true.)
+          if (ichar2 > 0) then
+            ichar2 = ichar2-1
+          else
+            ichar2 = len_trim(co_sw%type_name)
+          end if
           call co_sw%save(file_prefix//"_sw_" &
-               &          //trim(co_sw%type_name)//".nc", iverbose)
+               &          //co_sw%type_name(ichar1:ichar2)//".nc", iverbose)
         end associate
       end if
 

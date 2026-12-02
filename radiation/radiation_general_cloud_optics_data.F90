@@ -30,7 +30,7 @@ module radiation_general_cloud_optics_data
   ! characterized: phase function only, Legendre polynomials or
   ! FLOTSAM decomposition
   enum, bind(c) 
-     enumerator IPhaseFuncAsymmetry, IPhaseFuncLegendre, IPhaseFuncFLOTSAM
+     enumerator IPhaseFuncAsymmetry, IPhaseFuncLegendre, IPhaseFuncFlotsam
   end enum
 
   !---------------------------------------------------------------------
@@ -46,27 +46,27 @@ module radiation_general_cloud_optics_data
  
     ! Single-scattering albedo (dimensionless)
     real(jprb), allocatable, dimension(:,:) :: ssa
-
-    ! Phase function description for DISORT, dimensioned
-    ! (nband,n_effective_radius,ncomponent), or just asymmetry factor
-    real(jprb), allocatable, dimension(:,:,:) :: pf
     
     ! Support for RTTOV-style look-up table using water content and
     ! temperature, rather than effective radius; here the look-up
     ! tables are dimensioned (nband, n_water_content, n_temperature)
     real(jprb), allocatable, dimension(:,:,:) &
          &  :: mass_ext_wct, ssa_wct, asymmetry_wct
-    
-#ifdef FLOTSAM
-    ! Phase function description for FLOTSAM
-    
-    ! Scattering angle (radians)
+   
+    ! Scattering angle (radians) for FLOTSAM or DISORT
     real(jprb), allocatable, dimension(:)     :: scattering_angle
-    ! Phase function, dimensioned (nangle,nband,n_effective_radius) 
-    real(jprb), allocatable, dimension(:,:,:) :: phase_function
+    
+    ! Phase function description for DISORT, dimensioned
+    ! (nband,n_effective_radius,ncomponent), or just asymmetry factor
+    real(jprb), allocatable, dimension(:,:,:) :: pf_components
+ 
+    ! Phase function description for FLOTSAM
+    ! The phase function itself (after possible slight smoothing for
+    ! the width of the narrow forward lobe), dimensioned
+    ! (nangle,nband,n_effective_radius)
+    real(jprb), allocatable, dimension(:,:,:) :: pf_flotsam
     ! Phase function components, dimensioned (ncomp,nband,n_effective_radius) 
-    real(jprb), allocatable, dimension(:,:,:) :: phase_function_components
-#endif
+    real(jprb), allocatable, dimension(:,:,:) :: pf_components_flotsam
 
     ! Number of effective radius coefficients, start value and
     ! interval (m) in look-up table
@@ -145,10 +145,6 @@ contains
     real(jprb), dimension(:,:), allocatable :: mass_ext, & ! m2 kg-1
          &                                     ssa, asymmetry
 
-    ! Asymmetry factor after averaging, dimensioned (band,
-    ! n_effective_radius)
-    real(jprb), dimension(:,:), allocatable :: asymmetry_band
-    
     ! Reflectance of an infinitely thick cloud, needed for thick
     ! averaging
     real(jprb), dimension(:,:), allocatable :: ref_inf
@@ -165,7 +161,6 @@ contains
 
     ! Scattering phase function and scattering angles
     real(jprb), dimension(:,:,:), allocatable :: phase_function, phase_function_band
-    real(jprb), dimension(:), allocatable :: scattering_angle
 
     ! The NetCDF file containing the coefficients
     type(netcdf_file)  :: file
@@ -205,6 +200,8 @@ contains
       use_thick_averaging_local = .false.
     end if
 
+    ! LOAD SCATTERING PROPERTY FILE
+    
     ! Open the scattering file and configure the way it is read
     call file%open(trim(file_name), iverbose=iverb)
     !call file%transpose_matrices()
@@ -231,11 +228,13 @@ contains
       this%pf_mode = pf_mode
       this%n_pf_components = n_pf_components
       if (pf_mode /= IPhaseFuncAsymmetry) then
+        ! Both the Legendre polynomial and FLOTSAM approaches require
+        ! the full phase function
         if (file%exists('phase_function')) then
-          call file%get('scattering_angle', scattering_angle)
-          scattering_angle = scattering_angle * (Pi/180.0_jprb)
-          nang  = size(scattering_angle)
-          call file%get('phase_function',   phase_function)
+          call file%get('scattering_angle', this%scattering_angle)
+          this%scattering_angle = this%scattering_angle * (Pi/180.0_jprb)
+          nang  = size(this%scattering_angle)
+          call file%get('phase_function', phase_function)
         else
           write(nulerr, '(a,a)') '*** Error: phase_function not present in ', &
                &  trim(file_name)
@@ -244,15 +243,11 @@ contains
       end if
     end if
 
-    call file%get('asymmetry_factor', asymmetry)
-
-#ifdef FLOTSAM
-    if (file%exists('phase_function')) then
-      call file%get('scattering_angle', this%scattering_angle)
-      this%scattering_angle = this%scattering_angle * (Pi/180.0_jprb)
-      call file%get('phase_function',   phase_function)      
+    ! Asymmetry factor is needed by all phase function types except
+    ! FLOTSAM
+    if (pf_mode /= IPhaseFuncFlotsam) then
+      call file%get('asymmetry_factor', asymmetry)
     end if
-#endif
 
     ! Close scattering file
     call file%close()
@@ -281,19 +276,55 @@ contains
     call specdef%calc_mapping(wavenumber, mapping, &
          &  weighting_temperature=weighting_temperature, use_bands=use_bands)
 
-    ! Thick averaging should be performed on delta-Eddington scaled
-    ! quantities (it makes no difference to thin averaging)
-    call delta_eddington(mass_ext, ssa, asymmetry)
+    ! In the IPhaseFuncAsymmetry case only, we have the option to do
+    ! thick averaging, which should be performed on delta-Eddington
+    ! scaled quantities (it makes no difference to thin averaging) -
+    ! therefore we apply delta scaling now
+    if (pf_mode == IPhaseFuncAsymmetry) then
+      call delta_eddington(mass_ext, ssa, asymmetry)
+    end if
 
-    ! Thin averaging
+    ! Thin spectral averaging
     this%mass_ext  = matmul(mapping, mass_ext)
     this%ssa       = matmul(mapping, mass_ext*ssa) / this%mass_ext
+    
     nband = size(this%mass_ext,1)
-    allocate(this%pf(nband,nre,this%n_pf_components))
-    
-    asymmetry_band = matmul(mapping, mass_ext*ssa*asymmetry) / (this%mass_ext*this%ssa)
-    
-    if (this%pf_mode /= IPhaseFuncAsymmetry) then
+
+    ! Note that in the IPhaseFuncAsymmetry case, the following
+    ! variable contains only asymmetry factor
+    allocate(this%pf_components(nband,nre,this%n_pf_components))
+
+    if (this%pf_mode == IPhaseFuncAsymmetry) then
+
+      ! CLASSICAL TWO-STREAM: ONLY REQUIRE ASYMMETRY FACTOR
+
+      ! Set the band-averaged asymmetry factor
+      this%pf_components(:,:,1) = matmul(mapping, mass_ext*ssa*asymmetry) / (this%mass_ext*this%ssa)
+
+      if (use_thick_averaging_local) then
+        ! Thick averaging as described by Edwards and Slingo (1996),
+        ! modifying only the single-scattering albedo
+        allocate(ref_inf(nwav, nre))
+        
+        ! Eqs. 18 and 17 of Edwards & Slingo (1996)
+        ref_inf = sqrt((1.0_jprb - ssa) / (1.0_jprb - ssa*asymmetry))
+        ref_inf = (1.0_jprb - ref_inf) / (1.0_jprb + ref_inf)
+        ! Here the left-hand side is actually the averaged ref_inf
+        this%ssa = matmul(mapping, ref_inf)
+        ! Eq. 19 of Edwards and Slingo (1996)
+        this%ssa = 4.0_jprb * this%ssa / ((1.0_jprb + this%ssa)**2 &
+             &  - this%pf_components(:,:,1) * (1.0_jprb - this%ssa)**2)
+
+        deallocate(ref_inf)
+      end if
+
+      ! Revert back to unscaled quantities
+      call revert_delta_eddington(this%mass_ext, this%ssa, this%pf_components(:,:,1))
+
+    else
+
+      ! DISORT OR FLOTSAM
+      
       ! Spectral averaging of phase function, weighted by scattering
       ! coefficient
       allocate(phase_function_band(nang,nband,this%n_effective_radius))
@@ -311,105 +342,82 @@ contains
         phase_function_band(jang,:,:) = phase_function_band(jang,:,:) / (this%mass_ext*this%ssa)
       end do
 
-!#define OVERRIDE_PHASE_FUNCTION 1
+      if (this%pf_mode == IPhaseFuncLegendre) then
+
+        ! DISORT CASE
+
+        !#define OVERRIDE_PHASE_FUNCTION 1
+        !#define USE_HENYEY_GREENSTEIN 1
 #ifndef OVERRIDE_PHASE_FUNCTION
-      call legendre_decomposition(nang, scattering_angle, phase_function_band, &
-           &                      n_pf_components, this%pf)
+        ! Default case: use full phase function and convert to
+        ! phase-function components
+        call legendre_decomposition(nang, this%scattering_angle, phase_function_band, &
+             &                      n_pf_components, this%pf_components)
 #else
-      ! Provide instead a simple delta-Eddington two-stream phase
-      ! function
-      !this%pf = 0.0_jprb
-      !this%pf(:,:,1) = asymmetry_band ! Already delta-Eddington'ed
-
-      ! Remove Delta-Eddington, then fix the subsequent terms to be
-      ! equal to g^2 so that all numbers of streams result in
-      ! delta-Eddington
-      this%pf(:,:,1) = asymmetry_band/(1.0_jprb-asymmetry_band)
-      this%pf(:,:,2) = this%pf(:,:,1)*this%pf(:,:,1)
-      do jang = 2,n_pf_components
-         this%pf(:,:,jang) = this%pf(:,:,2)
-      end do
-
-      ! Remove Delta-Eddington
-      !this%pf(:,:,1) = asymmetry_band/(1.0_jprb-asymmetry_band)
-      !do jang = 2,n_pf_components
-        ! Henyey-Greenstein
-      !  this%pf(:,:,jang) = this%pf(:,:,jang-1)*this%pf(:,:,1)
-      !end do
+        ! Simplified phase function dependent on asymmetry factor, g
+        this%pf_components(:,:,1) = matmul(mapping, mass_ext*ssa*asymmetry) / (this%mass_ext*this%ssa)
+#ifdef USE_HENYEY_GREENSTEIN
+        ! Henyey-Greenstein decomposition: the ith component is g^i
+        do jang = 2,n_pf_components
+          this%pf_components(:,:,jang) = this%pf_components(:,:,jang-1)*this%pf_components(:,:,1)
+        end do
+#else        
+        ! Two stream phase function: fix the subsequent terms to be
+        ! equal to g^2 so that all numbers of streams result in
+        ! delta-Eddington
+        this%pf_components(:,:,2) = this%pf_components(:,:,1)*this%pf_components(:,:,1)
+        do jang = 3,n_pf_components
+          this%pf_components(:,:,jang) = this%pf_components(:,:,2)
+        end do
 #endif
-      if (use_thick_averaging_local) then
-        write(nulout,'(a)') 'Warning: thick averaging not performed when using Legendre decomposition' 
-      end if
-    else if (use_thick_averaging_local) then
-      ! Thick averaging as described by Edwards and Slingo (1996),
-      ! modifying only the single-scattering albedo
-      allocate(ref_inf(nwav, nre))
+#endif
+        if (use_thick_averaging_local) then
+          write(nulout,'(a)') 'Warning: thick averaging not performed when using Legendre decomposition' 
+        end if
 
-      ! Eqs. 18 and 17 of Edwards & Slingo (1996)
-      ref_inf = sqrt((1.0_jprb - ssa) / (1.0_jprb - ssa*asymmetry))
-      ref_inf = (1.0_jprb - ref_inf) / (1.0_jprb + ref_inf)
-      ! Here the left-hand side is actually the averaged ref_inf
-      this%ssa = matmul(mapping, ref_inf)
-      ! Eq. 19 of Edwards and Slingo (1996)
-      this%ssa = 4.0_jprb * this%ssa / ((1.0_jprb + this%ssa)**2 &
-           &  - asymmetry_band * (1.0_jprb - this%ssa)**2)
+      else
 
-      deallocate(ref_inf)
-    end if
+        ! FLOTSAM CASE
 
-#ifdef FLOTSAM
-    nang  = size(this%scattering_angle)
-    nband = size(this%mass_ext,1)
-    if (allocated(phase_function)) then
+#ifndef FLOTSAM
+        write(nulerr, '(a)') '*** Error: ecRad not compiled with FLOTSAM enabled'
+        call radiation_abort('Radiation configuration error')
+#else
+        
+        ! Optionally extract phase-function components for all wavenumbers in
+        ! file
 
-! Optionally extract phase-function components for all wavenumbers in
-! file
+        n_pf_components_flotsam = flotsam_n_phase_function_components()
+        
 !#define ANALYSE_ALL_PHASE_FUNCTIONS 1
 #ifdef ANALYSE_ALL_PHASE_FUNCTIONS
-      allocate(this%phase_function(nang,nwav,this%n_effective_radius))
-      n_pf_components_flotsam = flotsam_n_phase_function_components()
-      allocate(this%phase_function_components(n_pf_components_flotsam,nwav,this%n_effective_radius))
-      istatus = flotsam_analyse_phase_functions(nwav*this%n_effective_radius, nang, &
-           &  this%scattering_angle, phase_function, 4.0_jprb*Pi, &
-           &  this%phase_function, this%phase_function_components)
-      do jband = 1,this%n_effective_radius
-        do jwav = 1,nwav
-          write(103,*) effective_radius(jband), wavenumber(jwav), ssa(jwav,jband), &
-               &  asymmetry(jwav,jband), this%phase_function_components(:,jwav,jband)
+        allocate(this%pf_flotsam(nang,nwav,this%n_effective_radius))
+        allocate(this%pf_components_flotsam(n_pf_components_flotsam,nwav,this%n_effective_radius))
+        istatus = flotsam_analyse_phase_functions(nwav*this%n_effective_radius, nang, &
+             &  this%scattering_angle, phase_function, 4.0_jprb*Pi, &
+             &  this%pf_flotsam, this%pf_components_flotsam)
+        do jband = 1,this%n_effective_radius
+          do jwav = 1,nwav
+            write(103,*) effective_radius(jband), wavenumber(jwav), ssa(jwav,jband), &
+                 &  asymmetry(jwav,jband), this%pf_components_flotsam(:,jwav,jband)
+          end do
         end do
-      end do
-      deallocate(this%phase_function)
-      deallocate(this%phase_function_components)
+        deallocate(this%pf_flotsam)
+        deallocate(this%pf_components_flotsam)
 #endif
+      
+        allocate(this%pf_flotsam(nang,nband,this%n_effective_radius))
+        allocate(this%pf_components_flotsam(n_pf_components_flotsam,nband,this%n_effective_radius))
+        istatus = flotsam_analyse_phase_functions(nband*this%n_effective_radius, nang, &
+             &  this%scattering_angle, phase_function_band, 4.0_jprb*Pi, &
+             &  this%pf_flotsam, this%pf_components_flotsam)
+#endif
+      end if
 
-      allocate(phase_function_band(nang,nband,this%n_effective_radius))
-      phase_function_band = 0.0_jprb
-      do jwav = 1,nwav
-        do jband = 1,nband
-          phase_function_band(:,jband,:) = phase_function_band(:,jband,:) &
-               &  + mapping(jband,jwav) * phase_function(:,jwav,:)
-        end do
-      end do
-      allocate(this%phase_function(nang,nband,this%n_effective_radius))
-      n_pf_components_flotsam = flotsam_n_phase_function_components()
-      allocate(this%phase_function_components(n_pf_components_flotsam,nband,this%n_effective_radius))
-      istatus = flotsam_analyse_phase_functions(nband*this%n_effective_radius, nang, &
-           &  this%scattering_angle, phase_function_band, 4.0_jprb*Pi, &
-           &  this%phase_function, this%phase_function_components)
     end if
-#endif
-
+    
     deallocate(mapping)
 
-    ! Revert back to unscaled quantities
-    call revert_delta_eddington(this%mass_ext, this%ssa, asymmetry_band)
-
-    if (this%pf_mode == IPhaseFuncAsymmetry) then
-      this%pf(:,:,1) = asymmetry_band
-    end if
-    
-    deallocate(asymmetry_band)  
-    
     if (iverb >= 2) then
       write(nulout,'(a,a)') '  File: ', trim(file_name)
       if (present(weighting_temperature)) then
@@ -432,7 +440,7 @@ contains
       write(nulout,'(a,i0,a,i0,a)') '  Wavenumber range: ', int(specdef%min_wavenumber()), '-', &
            &  int(specdef%max_wavenumber()), ' cm-1'
 #ifdef FLOTSAM
-      if (allocated(this%phase_function)) then
+      if (allocated(this%pf_flotsam)) then
         write(nulout,'(a,i0)') '  Phase function angles for FLOTSAM: ', nang
       end if
 #endif
@@ -440,6 +448,12 @@ contains
         write(nulout,'(a)') '  Phase function represented by asymmetry factor'
       else if (this%pf_mode == IPhaseFuncLegendre) then
         write(nulout,'(a,i0,a)') '  Phase function represented by ', this%n_pf_components, ' Legendre terms'
+      else
+        ! Note that n_pf_components may be one more than required
+        ! because of the need to store the actual phase function at a
+        ! particular angle for the single-scattering component
+        write(nulout,'(a,i0,a)') '  Phase function represented by ', this%n_pf_components, &
+             &  ' FLOTSAM components'
       end if
     end if
 
@@ -704,8 +718,8 @@ contains
               ! (might be just asymmetry factor)
               do jcomp = 1,this%n_pf_components
                 scat_pf(:,jlev,jcol,jcomp) = scat_pf(:,jlev,jcol,jcomp) &
-                     & + od_local * (weight1*this%pf(:,ire,jcomp) &
-                     &              +weight2*this%pf(:,ire+1,jcomp))
+                     & + od_local * (weight1*this%pf_components(:,ire,jcomp) &
+                     &              +weight2*this%pf_components(:,ire+1,jcomp))
               end do
             end if
           end do
@@ -867,14 +881,14 @@ contains
                &                +weight2*this%ssa(:,ire+1))
           scat_od(:,jlev,jcol) = scat_od(:,jlev,jcol) + od_local
           pf(:,jlev,jcol,1) = pf(:,jlev,jcol,1) + od_local &
-               &  * (weight1 * (w1*this%phase_function(iang,:,ire) &
-               &               +w2*this%phase_function(iang+1,:,ire)) &
-               &    +weight2 * (w1*this%phase_function(iang,:,ire+1) &
-               &               +w2*this%phase_function(iang+1,:,ire+1)))
-          do jcomp = 1,size(this%phase_function_components,1)
+               &  * (weight1 * (w1*this%pf_flotsam(iang,:,ire) &
+               &               +w2*this%pf_flotsam(iang+1,:,ire)) &
+               &    +weight2 * (w1*this%pf_flotsam(iang,:,ire+1) &
+               &               +w2*this%pf_flotsam(iang+1,:,ire+1)))
+          do jcomp = 1,size(this%pf_components_flotsam,1)
             pf(:,jlev,jcol,jcomp+1) = pf(:,jlev,jcol,jcomp+1) + od_local &
-                 &  * (weight1 * this%phase_function_components(jcomp,:,ire) &
-                 &    +weight2 * this%phase_function_components(jcomp,:,ire+1))
+                 &  * (weight1 * this%pf_components_flotsam(jcomp,:,ire) &
+                 &    +weight2 * this%pf_components_flotsam(jcomp,:,ire+1))
           end do
         end if
       end do
@@ -975,8 +989,9 @@ contains
   ! Save cloud optical properties in the named file
   subroutine save_general_cloud_optics_data(this, file_name, iverbose)
 
-    use yomhook,     only : lhook, dr_hook, jphook
-    use easy_netcdf, only : netcdf_file
+    use yomhook,             only : lhook, dr_hook, jphook
+    use easy_netcdf,         only : netcdf_file
+    use radiation_constants, only : Pi
 
     class(general_cloud_optics_type), intent(in) :: this
     character(len=*),                 intent(in) :: file_name
@@ -996,9 +1011,13 @@ contains
     call out_file%create(trim(file_name), iverbose=iverbose)
 
     ! Define dimensions
-    call out_file%define_dimension("band", size(this%mass_ext,1))
     call out_file%define_dimension("effective_radius", this%n_effective_radius)
-
+    call out_file%define_dimension("band", size(this%mass_ext,1))
+    if (this%pf_mode == IPhaseFuncFlotsam) then
+      call out_file%define_dimension("scattering_angle", size(this%scattering_angle))
+      call out_file%define_dimension("component", size(this%pf_components_flotsam,1))
+   end if
+    
     ! Put global attributes
     call out_file%put_global_attributes( &
          &   title_str="Optical properties of "//trim(this%type_name) &
@@ -1008,6 +1027,10 @@ contains
     ! Define variables
     call out_file%define_variable("effective_radius", units_str="m", &
          &  long_name="Effective radius", dim1_name="effective_radius")
+    if (this%pf_mode == IPhaseFuncFlotsam) then
+      call out_file%define_variable("scattering_angle", units_str="degrees", &
+           &  long_name="Scattering angle", dim1_name="scattering_angle")
+    end if
     call out_file%define_variable("mass_extinction_coefficient", units_str="m2 kg-1", &
          &  long_name="Mass-extinction coefficient", &
          &  dim2_name="effective_radius", dim1_name="band")
@@ -1018,6 +1041,13 @@ contains
       call out_file%define_variable("asymmetry_factor", units_str="1", &
          &  long_name="Asymmetry factor", &
          &  dim2_name="effective_radius", dim1_name="band")
+    else if (this%pf_mode == IPhaseFuncFlotsam) then
+      call out_file%define_variable("phase_function_flotsam", units_str="1", &
+           &  long_name="Phase function adjusted for use by FLOTSAM", &
+           &  dim3_name="effective_radius", dim2_name="band", dim1_name="scattering_angle")
+      call out_file%define_variable("phase_function_components_flotsam", units_str="1", &
+           &  long_name="Phase function components for use by FLOTSAM", &
+           &  dim3_name="effective_radius", dim2_name="band", dim1_name="component")
     end if
 
     ! Define effective radius
@@ -1030,7 +1060,11 @@ contains
     call out_file%put("mass_extinction_coefficient", this%mass_ext)
     call out_file%put("single_scattering_albedo", this%ssa)
     if (this%pf_mode == IPhaseFuncAsymmetry) then
-      call out_file%put("asymmetry_factor", this%pf(:,:,1))
+      call out_file%put("asymmetry_factor", this%pf_components(:,:,1))
+    else if (this%pf_mode == IPhaseFuncFlotsam) then
+      call out_file%put("scattering_angle", this%scattering_angle * (180.0_jprb / Pi))
+      call out_file%put("phase_function_flotsam", this%pf_flotsam)
+      call out_file%put("phase_function_components_flotsam", this%pf_components_flotsam)
     end if
     
     call out_file%close()

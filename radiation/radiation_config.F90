@@ -41,7 +41,7 @@ module radiation_config
 
   use radiation_cloud_optics_data,   only : cloud_optics_type
   use radiation_general_cloud_optics_data,   only : general_cloud_optics_type, &
-       &  IPhaseFuncAsymmetry, IPhaseFuncLegendre
+       &  IPhaseFuncAsymmetry, IPhaseFuncLegendre, IPhaseFuncFlotsam
   use radiation_aerosol_optics_data, only : aerosol_optics_type
   use radiation_pdf_sampler,         only : pdf_sampler_type
   use radiation_cloud_cover,         only : OverlapName, &
@@ -103,7 +103,7 @@ module radiation_config
        &  = [ IPhaseFuncAsymmetry, IPhaseFuncAsymmetry, &
        &      IPhaseFuncAsymmetry, IPhaseFuncAsymmetry, IPhaseFuncAsymmetry, &
        &      IPhaseFuncAsymmetry, IPhaseFuncAsymmetry, & ! TCRAD
-       &      IPhaseFuncAsymmetry, IPhaseFuncAsymmetry, & ! FLOTSAM (need special entry here?)
+       &      IPhaseFuncFlotsam,   IPhaseFuncFlotsam,   & ! FLOTSAM
        &      IPhaseFuncLegendre,  IPhaseFuncLegendre,  IPhaseFuncLegendre ] ! DISORT
   
   ! SPARTACUS shortwave solver can treat the reflection of radiation
