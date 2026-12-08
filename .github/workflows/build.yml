@@ -1,5 +1,8 @@
 name: build
 
+permissions:
+  contents: read
+
 # Controls when the action will run
 on:
 
@@ -198,9 +201,3 @@ jobs:
         fi
         ctest --output-on-failure ${{ matrix.ctest_options }}
       working-directory: build
-
-#    - name: Codecov Upload
-#      if: steps.build-test.outputs.coverage_file
-#      uses: codecov/codecov-action@v2
-#      with:
-#        files: ${{ steps.build-test.outputs.coverage_file }}
