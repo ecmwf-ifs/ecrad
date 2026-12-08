@@ -1,0 +1,5 @@
+---
+exempt:
+  - workflow: pr-check.yml
+    jobs: [check-pr]
+    reason: "PR checker never executes PR code; reconsidered if that changes."
