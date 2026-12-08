@@ -1,23 +1,28 @@
 name: build-hpc
 
+permissions:
+  contents: read
+
 on:
-  # pull_request_target uses this trusted default-branch workflow while the
-  # reusable workflow explicitly fetches the reviewed fork revision.
+  # Allow workflow to be dispatched on demand; the jobs below then
+  # select on the dispatched branch instead of the pull request base
+  workflow_dispatch: ~
+
+  # Trigger after public PR approved for CI
   pull_request_target:
     branches:
       - master-acc
       - master-omp
-    types: [labeled]
-
-permissions:
-  contents: read
 
 jobs:
+  ci-approval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ecmwf/ci-infrastructure/actions/require-ci-approval@main
+
   ci-hpc-master-acc:
-    if: >-
-      github.event.label.name == 'approved-for-ci' &&
-      github.event.pull_request.base.ref == 'master-acc' &&
-      github.event.pull_request.head.repo.fork
+    needs: ci-approval
+    if: (github.event.pull_request.base.ref || github.ref_name) == 'master-acc'
     uses: ./.github/workflows/build-hpc-reusable.yml
     with:
       matrix: |
@@ -34,10 +39,8 @@ jobs:
     secrets: inherit
 
   ci-hpc-master-omp:
-    if: >-
-      github.event.label.name == 'approved-for-ci' &&
-      github.event.pull_request.base.ref == 'master-omp' &&
-      github.event.pull_request.head.repo.fork
+    needs: ci-approval
+    if: (github.event.pull_request.base.ref || github.ref_name) == 'master-omp'
     uses: ./.github/workflows/build-hpc-reusable.yml
     with:
       matrix: |
