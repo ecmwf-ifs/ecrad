@@ -44,8 +44,8 @@ jobs:
                   - -DENABLE_MPI=OFF
                   - ${{ matrix.cmake_options }}
           template: |
-            REPO=${{ github.event.pull_request.head.repo.full_name }}
-            SHA=${{ github.event.pull_request.head.sha }}
+            REPO=${{ github.event.pull_request.head.repo.full_name || github.repository }}
+            SHA=${{ github.event.pull_request.head.sha || github.sha }}
 
             cleanup() {
               {% for name in dependencies.keys() %}
