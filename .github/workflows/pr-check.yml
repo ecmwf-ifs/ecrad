@@ -21,12 +21,13 @@ jobs:
     steps:
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
         with:
           version: 0.6.12
           enable-cache: false
@@ -37,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           gh auth setup-git --hostname github.com
-          uv tool install "git+https://github.com/ecmwf-ifs/prtk.git"
+          uv tool install "git+https://github.com/ecmwf-ifs/prtk.git@v0"
 
       - name: Run prtk checks
         env:
