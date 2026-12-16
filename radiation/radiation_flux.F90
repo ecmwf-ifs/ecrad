@@ -504,12 +504,12 @@ contains
     if (config%do_sw .and. config%do_surface_sw_spectral_flux) then
 
       if (use_indexed_sum_vec) then
-        call indexed_sum_vec(this%sw_dn_direct_surf_g, &
+        call indexed_sum_vec(this%sw_dn_direct_surf_g(:,istartcol:iendcol), &
              &               config%i_band_from_reordered_g_sw, &
-             &               this%sw_dn_direct_surf_band, istartcol, iendcol)
-        call indexed_sum_vec(this%sw_dn_diffuse_surf_g, &
+             &               this%sw_dn_direct_surf_band(:,istartcol:iendcol))
+        call indexed_sum_vec(this%sw_dn_diffuse_surf_g(:,istartcol:iendcol), &
              &               config%i_band_from_reordered_g_sw, &
-             &               this%sw_dn_surf_band, istartcol, iendcol)
+             &               this%sw_dn_surf_band(:,istartcol:iendcol))
         do jcol = istartcol,iendcol
           this%sw_dn_surf_band(:,jcol) &
                &  = this%sw_dn_surf_band(:,jcol) &
@@ -531,12 +531,12 @@ contains
 
       if (config%do_clear) then
         if (use_indexed_sum_vec) then
-          call indexed_sum_vec(this%sw_dn_direct_surf_clear_g, &
+          call indexed_sum_vec(this%sw_dn_direct_surf_clear_g(:,istartcol:iendcol), &
                &               config%i_band_from_reordered_g_sw, &
-               &               this%sw_dn_direct_surf_clear_band, istartcol, iendcol)
-          call indexed_sum_vec(this%sw_dn_diffuse_surf_clear_g, &
+               &               this%sw_dn_direct_surf_clear_band(:,istartcol:iendcol))
+          call indexed_sum_vec(this%sw_dn_diffuse_surf_clear_g(:,istartcol:iendcol), &
                &               config%i_band_from_reordered_g_sw, &
-               &               this%sw_dn_surf_clear_band, istartcol, iendcol)
+               &               this%sw_dn_surf_clear_band(:,istartcol:iendcol))
           do jcol = istartcol,iendcol
             this%sw_dn_surf_clear_band(:,jcol) &
                  &  = this%sw_dn_surf_clear_band(:,jcol) &
@@ -566,12 +566,12 @@ contains
         this%sw_dn_direct_surf_canopy (:,istartcol:iendcol) = this%sw_dn_direct_surf_g (:,istartcol:iendcol)
       else if (config%do_nearest_spectral_sw_albedo) then
         if (use_indexed_sum_vec) then
-          call indexed_sum_vec(this%sw_dn_direct_surf_g, &
+          call indexed_sum_vec(this%sw_dn_direct_surf_g(:,istartcol:iendcol), &
                &               config%i_albedo_from_band_sw(config%i_band_from_reordered_g_sw), &
-               &               this%sw_dn_direct_surf_canopy, istartcol, iendcol)
-          call indexed_sum_vec(this%sw_dn_diffuse_surf_g, &
+               &               this%sw_dn_direct_surf_canopy(:,istartcol:iendcol))
+          call indexed_sum_vec(this%sw_dn_diffuse_surf_g(:,istartcol:iendcol), &
                &               config%i_albedo_from_band_sw(config%i_band_from_reordered_g_sw), &
-               &               this%sw_dn_diffuse_surf_canopy, istartcol, iendcol)
+               &               this%sw_dn_diffuse_surf_canopy(:,istartcol:iendcol))
         else
           do jcol = istartcol,iendcol
             call indexed_sum(this%sw_dn_direct_surf_g(:,jcol), &
@@ -617,9 +617,9 @@ contains
         this%lw_dn_surf_canopy(:,istartcol:iendcol) = this%lw_dn_surf_g(:,istartcol:iendcol)
       else if (config%do_nearest_spectral_lw_emiss) then
         if (use_indexed_sum_vec) then
-          call indexed_sum_vec(this%lw_dn_surf_g, &
+          call indexed_sum_vec(this%lw_dn_surf_g(:,istartcol:iendcol), &
                &               config%i_emiss_from_band_lw(config%i_band_from_reordered_g_lw), &
-               &               this%lw_dn_surf_canopy, istartcol, iendcol)
+               &               this%lw_dn_surf_canopy(:,istartcol:iendcol))
         else
           do jcol = istartcol,iendcol
             call indexed_sum(this%lw_dn_surf_g(:,jcol), &
@@ -631,9 +631,9 @@ contains
         ! Compute fluxes in each longwave emissivity interval using
         ! weights; first sum over g points to get the values in bands
         if (use_indexed_sum_vec) then
-          call indexed_sum_vec(this%lw_dn_surf_g, &
+          call indexed_sum_vec(this%lw_dn_surf_g(:,istartcol:iendcol), &
                &               config%i_band_from_reordered_g_lw, &
-               &               lw_dn_surf_band, istartcol, iendcol)
+               &               lw_dn_surf_band(:,istartcol:iendcol))
         else
           do jcol = istartcol,iendcol
             call indexed_sum(this%lw_dn_surf_g(:,jcol), &
@@ -682,12 +682,12 @@ contains
     if (config%do_sw .and. config%do_toa_spectral_flux) then
 
       if (use_indexed_sum_vec) then
-        call indexed_sum_vec(this%sw_dn_toa_g, &
+        call indexed_sum_vec(this%sw_dn_toa_g(:,istartcol:iendcol), &
              &               config%i_band_from_reordered_g_sw, &
-             &               this%sw_dn_toa_band, istartcol, iendcol)
-        call indexed_sum_vec(this%sw_up_toa_g, &
+             &               this%sw_dn_toa_band(:,istartcol:iendcol))
+        call indexed_sum_vec(this%sw_up_toa_g(:,istartcol:iendcol), &
              &               config%i_band_from_reordered_g_sw, &
-             &               this%sw_up_toa_band, istartcol, iendcol)
+             &               this%sw_up_toa_band(:,istartcol:iendcol))
       else
         do jcol = istartcol,iendcol
           call indexed_sum(this%sw_dn_toa_g(:,jcol), &
@@ -701,9 +701,9 @@ contains
       
       if (config%do_clear) then
         if (use_indexed_sum_vec) then
-          call indexed_sum_vec(this%sw_up_toa_clear_g, &
+          call indexed_sum_vec(this%sw_up_toa_clear_g(:,istartcol:iendcol), &
                &               config%i_band_from_reordered_g_sw, &
-               &               this%sw_up_toa_clear_band, istartcol, iendcol)
+               &               this%sw_up_toa_clear_band(:,istartcol:iendcol))
         else
           do jcol = istartcol,iendcol
             call indexed_sum(this%sw_up_toa_clear_g(:,jcol), &
@@ -717,9 +717,9 @@ contains
     if (config%do_lw .and. config%do_toa_spectral_flux) then
 
       if (use_indexed_sum_vec) then
-        call indexed_sum_vec(this%lw_up_toa_g, &
+        call indexed_sum_vec(this%lw_up_toa_g(:,istartcol:iendcol), &
              &               config%i_band_from_reordered_g_lw, &
-             &               this%lw_up_toa_band, istartcol, iendcol)
+             &               this%lw_up_toa_band(:,istartcol:iendcol))
       else
         do jcol = istartcol,iendcol
           call indexed_sum(this%lw_up_toa_g(:,jcol), &
@@ -730,9 +730,9 @@ contains
       
       if (config%do_clear) then
         if (use_indexed_sum_vec) then
-          call indexed_sum_vec(this%lw_up_toa_clear_g, &
+          call indexed_sum_vec(this%lw_up_toa_clear_g(:,istartcol:iendcol), &
                &               config%i_band_from_reordered_g_lw, &
-               &               this%lw_up_toa_clear_band, istartcol, iendcol)
+               &               this%lw_up_toa_clear_band(:,istartcol:iendcol))
         else
           do jcol = istartcol,iendcol
             call indexed_sum(this%lw_up_toa_clear_g(:,jcol), &
@@ -873,20 +873,22 @@ contains
 
   !---------------------------------------------------------------------
   ! Vectorized version of "add_indexed_sum"
-  subroutine indexed_sum_vec(source, ind, dest, ist, iend)
+  subroutine indexed_sum_vec(source, ind, dest)
 
-    real(jprb), intent(in)  :: source(:,:)
-    integer,    intent(in)  :: ind(:)
-    real(jprb), intent(out) :: dest(:,:)
-    integer,    intent(in)  :: ist, iend
+    real(jprb), intent(in)    :: source(:,:)
+    integer,    intent(in)    :: ind(:)
+    real(jprb), intent(inout) :: dest(:,:)
 
-    integer :: ig, jg, jc
+    integer :: ig, jg, jc, ng, ncol
 
-    dest = 0.0
+    ng   = size(source,1)
+    ncol = size(dest,2)
 
-    do jg = lbound(source,1), ubound(source,1)
+    dest = 0.0_jprb
+
+    do jg = 1, ng
       ig = ind(jg)
-      do jc = ist, iend
+      do jc = 1, ncol
         dest(ig,jc) = dest(ig,jc) + source(jg,jc)
       end do
     end do
